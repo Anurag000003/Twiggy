@@ -1,0 +1,19 @@
+{
+  "name": "twiggy-genie",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Twiggy Genie: food ordering commerce API, MCP server, and Genie AI agent",
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "dev:api": "npm --workspace=apps/api run dev",
+    "build:api": "npm --workspace=apps/api run build",
+    "start:api": "npm --workspace=apps/api run start",
+    "seed": "npm --workspace=apps/api run seed",
+    "test:api": "npm --workspace=apps/api run test"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  }
+}
