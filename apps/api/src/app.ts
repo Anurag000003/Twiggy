@@ -2,6 +2,7 @@ import cors from "cors";
 import express, { type NextFunction, type Request, type Response } from "express";
 import type { DatabaseSync } from "node:sqlite";
 import { config } from "./config/env.js";
+import { createMcpRouter } from "./mcp/httpHandler.js";
 import { createAuthRouter } from "./routes/authRoutes.js";
 import { createCommerceRouter } from "./routes/commerceRoutes.js";
 import { AppError } from "./utils/errors.js";
@@ -13,6 +14,7 @@ export function createApp(db: DatabaseSync): express.Express {
     cors({
       origin: config.corsOrigin === "*" ? true : config.corsOrigin,
       credentials: true,
+      exposedHeaders: ["Mcp-Session-Id"],
     })
   );
   app.use(express.json({ limit: "1mb" }));
@@ -31,6 +33,7 @@ export function createApp(db: DatabaseSync): express.Express {
 
   app.use("/api", createAuthRouter(db));
   app.use("/api", createCommerceRouter(db));
+  app.use("/mcp", createMcpRouter(db));
 
   app.use((_req, _res, next) => {
     next(new AppError(404, "NOT_FOUND", "Endpoint not found."));
