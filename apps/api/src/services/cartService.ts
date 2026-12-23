@@ -14,6 +14,7 @@ import {
   calculateDistanceKm,
   computeEtaMinutes,
 } from "./eta.js";
+import { assertDishAllowedForUser } from "./guardrails.js";
 
 function ensureCart(db: DatabaseSync, userId: string): { id: string; restaurant_id: string | null } {
   const existing = db
@@ -159,6 +160,15 @@ export function addCartItem(
       `${restaurant.name} (${restaurant.id}) is currently closed and cannot accept orders.`
     );
   }
+
+  // Code-level guardrails: never allow blocked allergens or diet violations into the cart
+  assertDishAllowedForUser(user, {
+    id: dish.id,
+    name: dish.name,
+    veg_type: dish.veg_type,
+    jain_friendly: Boolean(dish.jain_friendly),
+    allergens: safeJsonParseArray(dish.allergens),
+  });
 
   withTransaction(db, () => {
     const cart = ensureCart(db, user.id);

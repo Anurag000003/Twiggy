@@ -10,6 +10,10 @@ import {
   updateCartItemQuantity,
 } from "../services/cartService.js";
 import {
+  createOrderPreview,
+  placeOrderWithConfirmation,
+} from "../services/confirmationService.js";
+import {
   advanceOrderStatus,
   cancelOrder,
   getOrderById,
@@ -35,6 +39,8 @@ const updateCartSchema = z.object({
 
 const createOrderSchema = z.object({
   delivery_address: z.string().min(3).max(300).optional(),
+  confirmation_id: z.string().min(1).optional(),
+  confirm_high_value: z.boolean().optional(),
 });
 
 function parseBool(value: unknown): boolean | undefined {
@@ -211,6 +217,15 @@ export function createCommerceRouter(db: DatabaseSync): Router {
   });
 
   // Orders (per-user isolated)
+  router.post("/orders/preview", requireAuth, (req, res, next) => {
+    try {
+      const preview = createOrderPreview(db, req.user!);
+      res.status(201).json({ preview });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   router.post("/orders", requireAuth, (req, res, next) => {
     try {
       const parsed = createOrderSchema.safeParse(req.body ?? {});
@@ -222,7 +237,17 @@ export function createCommerceRouter(db: DatabaseSync): Router {
           parsed.error.flatten()
         );
       }
-      const order = placeOrderFromCart(db, req.user!, parsed.data.delivery_address);
+      const order = parsed.data.confirmation_id
+        ? placeOrderWithConfirmation(db, req.user!, {
+            confirmation_id: parsed.data.confirmation_id,
+            confirm_high_value: parsed.data.confirm_high_value,
+          })
+        : placeOrderFromCart(
+            db,
+            req.user!,
+            parsed.data.delivery_address,
+            parsed.data.confirm_high_value
+          );
       res.status(201).json({ order });
     } catch (err) {
       next(err);

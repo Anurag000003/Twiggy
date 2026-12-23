@@ -14,6 +14,7 @@ import {
   safeJsonParseArray,
 } from "../utils/errors.js";
 import { calculateDistanceKm, computeEtaMinutes } from "./eta.js";
+import { sanitizeUntrustedText } from "./guardrails.js";
 
 export interface RestaurantSearchParams {
   city?: string;
@@ -132,12 +133,15 @@ export function searchRestaurants(
   const loc = getLocationContext(user, effectiveCity);
 
   let results: RestaurantDTO[] = rows.map((row) => {
+    const safeDesc = sanitizeUntrustedText(row.description);
     const base: RestaurantDTO = {
       id: row.id,
       name: row.name,
       city: row.city,
       cuisine: row.cuisine,
-      description: row.description,
+      description: safeDesc.text,
+      injection_filtered: safeDesc.injection_detected,
+      data_trust_notice: safeDesc.data_trust_notice,
       lat: row.lat,
       lng: row.lng,
       rating: row.rating,
@@ -215,12 +219,15 @@ export function getRestaurantById(
     distanceKm
   );
 
+  const safeDesc = sanitizeUntrustedText(row.description);
   return {
     id: row.id,
     name: row.name,
     city: row.city,
     cuisine: row.cuisine,
-    description: row.description,
+    description: safeDesc.text,
+    injection_filtered: safeDesc.injection_detected,
+    data_trust_notice: safeDesc.data_trust_notice,
     lat: row.lat,
     lng: row.lng,
     rating: row.rating,

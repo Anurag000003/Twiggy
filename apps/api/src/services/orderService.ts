@@ -13,6 +13,11 @@ import {
 } from "../types/domain.js";
 import { AppError, safeJsonParseArray } from "../utils/errors.js";
 import { getCart } from "./cartService.js";
+import {
+  HIGH_VALUE_THRESHOLD_INR,
+  assertItemsAllowedForUser,
+  requiresHighValueConfirmation,
+} from "./guardrails.js";
 
 const STATUS_NOTES: Record<OrderStatus, string> = {
   PLACED: "Order received by Twiggy.",
@@ -95,7 +100,8 @@ function hydrateOrder(db: DatabaseSync, row: RawOrderRow): OrderDTO {
 export function placeOrderFromCart(
   db: DatabaseSync,
   user: UserProfile,
-  deliveryAddressOverride?: string
+  deliveryAddressOverride?: string,
+  confirmHighValue?: boolean
 ): OrderDTO {
   const cart = getCart(db, user);
   if (cart.items.length === 0 || !cart.restaurant_id) {
@@ -115,6 +121,27 @@ export function placeOrderFromCart(
       409,
       "RESTAURANT_CLOSED",
       `${restaurant.name} (${restaurant.id}) is currently closed and cannot take orders.`
+    );
+  }
+
+  // Re-check diet & allergen guardrails even on direct REST order placement
+  assertItemsAllowedForUser(
+    user,
+    cart.items.map((item) => ({
+      id: item.dish_id,
+      name: item.name,
+      veg_type: item.veg_type,
+      jain_friendly: item.jain_friendly,
+      allergens: item.allergens,
+    }))
+  );
+
+  if (requiresHighValueConfirmation(cart.total) && confirmHighValue !== true) {
+    throw new AppError(
+      409,
+      "HIGH_VALUE_CONFIRMATION_REQUIRED",
+      `Order total is ₹${cart.total} (above ₹${HIGH_VALUE_THRESHOLD_INR}). Explicit confirmation is required (pass confirm_high_value: true).`,
+      { total: cart.total, threshold: HIGH_VALUE_THRESHOLD_INR }
     );
   }
 

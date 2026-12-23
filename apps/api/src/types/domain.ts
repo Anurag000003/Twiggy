@@ -73,6 +73,8 @@ export interface RestaurantDTO {
   city: string;
   cuisine: string;
   description: string;
+  injection_filtered?: boolean;
+  data_trust_notice?: string;
   lat: number;
   lng: number;
   rating: number;
