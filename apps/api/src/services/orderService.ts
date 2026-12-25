@@ -18,6 +18,7 @@ import {
   assertItemsAllowedForUser,
   requiresHighValueConfirmation,
 } from "./guardrails.js";
+import { orderEventBus } from "./orderEvents.js";
 
 const STATUS_NOTES: Record<OrderStatus, string> = {
   PLACED: "Order received by Twiggy.",
@@ -205,7 +206,9 @@ export function placeOrderFromCart(
     }
   });
 
-  return getOrderById(db, user.id, orderId);
+  const order = getOrderById(db, user.id, orderId);
+  orderEventBus.emitOrderUpdate(order);
+  return order;
 }
 
 export function listOrders(db: DatabaseSync, userId: string): OrderDTO[] {
@@ -273,7 +276,9 @@ export function cancelOrder(
     ).run(`OE_${crypto.randomUUID()}`, orderId, STATUS_NOTES.CANCELLED, now);
   });
 
-  return getOrderById(db, userId, orderId);
+  const cancelled = getOrderById(db, userId, orderId);
+  orderEventBus.emitOrderUpdate(cancelled);
+  return cancelled;
 }
 
 export function advanceOrderStatus(
@@ -317,7 +322,9 @@ export function advanceOrderStatus(
     ).run(`OE_${crypto.randomUUID()}`, row.id, nextStatus, STATUS_NOTES[nextStatus], now);
   });
 
-  return getOrderById(db, row.user_id, row.id);
+  const updated = getOrderById(db, row.user_id, row.id);
+  orderEventBus.emitOrderUpdate(updated);
+  return updated;
 }
 
 export class OrderSimulator {

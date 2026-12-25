@@ -15,6 +15,7 @@ import {
   requiresHighValueConfirmation,
 } from "./guardrails.js";
 import { getOrderById } from "./orderService.js";
+import { orderEventBus } from "./orderEvents.js";
 
 export const CONFIRMATION_TTL_MS = 5 * 60 * 1000; // 5 minutes
 
@@ -351,5 +352,7 @@ export function placeOrderWithConfirmation(
     }
   });
 
-  return getOrderById(db, user.id, orderId);
+  const order = getOrderById(db, user.id, orderId);
+  orderEventBus.emitOrderUpdate(order);
+  return order;
 }
