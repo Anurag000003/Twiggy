@@ -2,25 +2,39 @@
 
 Order food from any AI assistant over MCP — built with a Twiggy Commerce API, a remote Streamable HTTP MCP server (`/mcp`), and the Genie web agent.
 
-> **Build status — Day 2:** Remote Streamable HTTP MCP server at `/mcp` with per-user Bearer auth, all 8 required tools (+5 multi-turn helpers), code-level guardrails (diet, allergen, closed restaurants, >₹2,000 re-confirmation, prompt-injection sanitization, single-use cart-bound `confirmation_id`), and 18 passing tests.
+> **Build status — Day 3:** Complete Genie AI Agent (`M4`) connected strictly over `/mcp`, streaming SSE chat with readable tool-call trace (`G1`), preference memory from past orders (`G2`), live order tracking pushed into chat via SSE (`G3`), and the React + Vite + Tailwind web app (`apps/web`). **22 passing tests.**
 
 ## Tech Stack
 
 - **Backend (`apps/api`)**: Node.js, TypeScript, Express, built-in `node:sqlite`, Zod validation
 - **MCP Server (`apps/api/src/mcp`)**: Official `@modelcontextprotocol/sdk` (Streamable HTTP at `/mcp`)
-- **Web App (Day 3)**: React + Vite + Tailwind CSS
+- **Genie Agent (`apps/api/src/agent`)**: Multi-provider LLM adapter (Gemini / OpenRouter / Groq) talking to `/mcp` with streaming SSE, tool-call trace, Hinglish support, and code-level confirmation gates
+- **Web App (`apps/web`)**: React 19 + Vite + Tailwind CSS (streaming chat, collapsible tool trace, preview card, live cart panel, live SSE order tracker, profile & MCP config modal)
 - **Evals (Day 4)**: End-to-end harness against the 40 sample intents
 
 ## Quick Start
 
 ```bash
-cp .env.example .env
+cp .env.example .env   # add GEMINI_API_KEY, OPENROUTER_API_KEY, or GROQ_API_KEY
 npm install
 npm run seed
-npm run dev:api
 ```
 
-Run tests (API + guardrails + live MCP client tests):
+Run backend + web app in two terminals:
+
+```bash
+npm run dev:api   # http://localhost:3001 (REST + /mcp + /api/chat + /api/orders/stream)
+npm run dev:web   # http://localhost:5173 (proxies /api and /mcp to :3001)
+```
+
+Or build both and serve everything from one process:
+
+```bash
+npm run build
+npm run start:api
+```
+
+Run tests (Commerce API + Guardrails + Live MCP Client + Agent helpers/SSE/Preferences):
 
 ```bash
 npm run test:api
@@ -41,8 +55,6 @@ Returns `{ "token": "...", "user": { ... } }` for a fresh isolated user with tha
 - **Endpoint**: `http://localhost:3001/mcp` (Streamable HTTP, stateless per request)
 - **Auth**: `Authorization: Bearer <token>` (from `/api/auth/login`, `/api/auth/signup`, or `/api/eval/token`)
 
-Example config for MCP clients (Cursor / Claude Desktop via remote HTTP):
-
 ```json
 {
   "mcpServers": {
@@ -55,14 +67,6 @@ Example config for MCP clients (Cursor / Claude Desktop via remote HTTP):
   }
 }
 ```
-
-Test interactively with MCP Inspector:
-
-```bash
-npx @modelcontextprotocol/inspector
-```
-
-Choose **Streamable HTTP**, paste `http://localhost:3001/mcp`, and add header `Authorization: Bearer <your-token>`.
 
 ### MCP Tools
 
@@ -82,6 +86,16 @@ Choose **Streamable HTTP**, paste `http://localhost:3001/mcp`, and add header `A
 | `clear_cart` | Helper | Empty the user's cart |
 | `list_orders` | Helper | List active and past orders |
 
+## Genie Agent Endpoints
+
+| Endpoint | Purpose |
+| --- | --- |
+| `POST /api/chat` | SSE streaming chat (`session`, `tool_call`, `tool_result`, `preview`, `order`, `delta`, `cart`, `done`) |
+| `GET /api/chat/sessions` | List user's chat sessions |
+| `GET /api/chat/sessions/:id/messages` | Persisted chat history (per-user isolated) |
+| `GET /api/preferences` | Preference memory derived from past orders (`G2`) |
+| `GET /api/orders/stream` | Live order tracking SSE stream pushed to UI & chat (`G3`) |
+
 ## Code-Level Guardrails (`M5`)
 
 All safety checks live in `apps/api/src/services/guardrails.ts` and `confirmationService.ts` — enforced identically on REST and MCP:
@@ -92,3 +106,4 @@ All safety checks live in `apps/api/src/services/guardrails.ts` and `confirmatio
 - **Single-use `confirmation_id`**: Stored in SQLite with 5-minute TTL, bound to `user_id` and exact cart snapshot hash. Fake, expired, cross-user, stale, and replayed IDs all fail.
 - **High-value orders (> ₹2,000)**: `preview_order` sets `requires_high_value_ack: true`; `place_order` refuses until `confirm_high_value: true` is passed.
 - **Prompt-injection defense**: Restaurant descriptions are sanitized of instruction-like sentences, marked with `data_trust_notice`, and delivery address in MCP orders is always locked to the authenticated user's profile address.
+- **Confirmation gate in agent loop**: Even if tricked, Genie refuses to call `place_order` in code unless the user explicitly confirmed in the current turn after seeing a preview.
