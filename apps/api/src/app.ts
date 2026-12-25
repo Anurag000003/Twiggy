@@ -1,8 +1,11 @@
+import fs from "node:fs";
+import path from "node:path";
 import cors from "cors";
 import express, { type NextFunction, type Request, type Response } from "express";
 import type { DatabaseSync } from "node:sqlite";
 import { config } from "./config/env.js";
 import { createMcpRouter } from "./mcp/httpHandler.js";
+import { createAgentRouter } from "./routes/agentRoutes.js";
 import { createAuthRouter } from "./routes/authRoutes.js";
 import { createCommerceRouter } from "./routes/commerceRoutes.js";
 import { AppError } from "./utils/errors.js";
@@ -32,8 +35,17 @@ export function createApp(db: DatabaseSync): express.Express {
   });
 
   app.use("/api", createAuthRouter(db));
+  app.use("/api", createAgentRouter(db));
   app.use("/api", createCommerceRouter(db));
   app.use("/mcp", createMcpRouter(db));
+
+  // Serve built Genie web app in single-container production deploys
+  if (fs.existsSync(config.webDistDir)) {
+    app.use(express.static(config.webDistDir));
+    app.get(/^(?!\/api\/|\/mcp(?:\/|$)).*/, (_req, res) => {
+      res.sendFile(path.join(config.webDistDir, "index.html"));
+    });
+  }
 
   app.use((_req, _res, next) => {
     next(new AppError(404, "NOT_FOUND", "Endpoint not found."));
