@@ -128,22 +128,41 @@ export async function callLlmWithTools(
         headers["X-Title"] = "Twiggy Genie";
       }
 
-      const res = await fetch(`${p.baseUrl}/chat/completions`, {
-        method: "POST",
-        headers,
-        signal: AbortSignal.timeout(options.timeoutMs ?? 25_000),
-        body: JSON.stringify({
-          model,
-          messages,
-          tools,
-          tool_choice: "auto",
-          temperature: 0.2,
-        }),
+      const payloadBody = JSON.stringify({
+        model,
+        messages,
+        tools,
+        tool_choice: "auto",
+        temperature: 0.2,
+        max_tokens: 512,
       });
 
-      if (!res.ok) {
-        const errBody = await res.text();
-        errors.push(`${p.provider}(${model}): HTTP ${res.status} ${errBody.slice(0, 180)}`);
+      let res: Response | null = null;
+      let lastErrText = "";
+      for (let attempt = 0; attempt < 3; attempt++) {
+        res = await fetch(`${p.baseUrl}/chat/completions`, {
+          method: "POST",
+          headers,
+          signal: AbortSignal.timeout(options.timeoutMs ?? 25_000),
+          body: payloadBody,
+        });
+
+        if (res.ok) break;
+        lastErrText = await res.text();
+        const retryable =
+          res.status === 429 ||
+          res.status >= 500 ||
+          (res.status === 402 && /in-flight/i.test(lastErrText));
+        if (!retryable || attempt === 2) {
+          break;
+        }
+        await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)));
+      }
+
+      if (!res || !res.ok) {
+        errors.push(
+          `${p.provider}(${model}): HTTP ${res?.status ?? "ERR"} ${lastErrText.slice(0, 180)}`
+        );
         continue;
       }
 
