@@ -2,6 +2,7 @@ import { Router, type Response } from "express";
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { runGenieAgent } from "../agent/genieAgent.js";
+import { config } from "../config/env.js";
 import { createAuthMiddleware } from "../middleware/auth.js";
 import { getCart } from "../services/cartService.js";
 import {
@@ -137,10 +138,10 @@ export function createAgentRouter(db: DatabaseSync): Router {
       content: parsed.data.message,
     });
 
-    // Resolve local loopback URL for calling this server's own /mcp endpoint
-    const host = req.get("host") || `127.0.0.1:${process.env.PORT ?? 3001}`;
-    const protocol = req.protocol === "https" ? "https" : "http";
-    const mcpUrl = `${protocol}://${host}/mcp`;
+    // Call this server's own /mcp endpoint over local loopback to avoid
+    // reverse-proxy http->https redirects behind Railway/Render TLS termination.
+    const localPort = req.socket?.localPort || config.port;
+    const mcpUrl = `http://127.0.0.1:${localPort}/mcp`;
 
     res.setHeader("Content-Type", "text/event-stream");
     res.setHeader("Cache-Control", "no-cache, no-transform");

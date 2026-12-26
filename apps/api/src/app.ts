@@ -12,6 +12,7 @@ import { AppError } from "./utils/errors.js";
 
 export function createApp(db: DatabaseSync): express.Express {
   const app = express();
+  app.set("trust proxy", 1);
 
   app.use(
     cors({
