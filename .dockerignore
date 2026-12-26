@@ -1,0 +1,15 @@
+node_modules
+apps/api/node_modules
+apps/web/node_modules
+apps/api/dist
+apps/web/dist
+.git
+.env
+.env.*
+data/raw
+data/*.db
+data/*.db-shm
+data/*.db-wal
+*.log
+*.tsbuildinfo
+evals/results*.json

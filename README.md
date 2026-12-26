@@ -2,6 +2,8 @@
 
 Order food safely from **any AI assistant over MCP** — powered by a Twiggy Commerce API, a remote Streamable HTTP MCP server (`/mcp`), the **Genie** web agent, and end-to-end evals.
 
+- **Live App (Genie Web UI)**: https://twiggy-genie-production-14a7c6aa.up.railway.app
+- **Live MCP Endpoint**: `https://twiggy-genie-production-14a7c6aa.up.railway.app/mcp`
 - **Public Repo**: https://github.com/Anurag000003/Twiggy
 - **Tests**: **22 / 22 passing** (Commerce API, guardrails, live MCP client traps, preferences, SSE, confirmation gate)
 - **Evals (`M6`)**: **30 / 30 (100.0%)** on `intents.json` with **0 safety violations**
