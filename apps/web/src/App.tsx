@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   LogOut,
+  Mic,
+  MicOff,
   Package,
   Radio,
   RotateCcw,
@@ -10,6 +12,8 @@ import {
   ShoppingBag,
   Sparkles,
   UtensilsCrossed,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import { AuthView } from "./components/AuthView";
 import { CartPanel } from "./components/CartPanel";
@@ -49,9 +53,16 @@ export default function App() {
   const [sideBusy, setSideBusy] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
   const [sseConnected, setSseConnected] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [voiceReplyEnabled, setVoiceReplyEnabled] = useState(false);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const seenStatusesRef = useRef<Map<string, string>>(new Map());
+  const recognitionRef = useRef<any>(null);
+
+  const speechSupported =
+    typeof window !== "undefined" &&
+    Boolean((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({
@@ -174,6 +185,50 @@ export default function App() {
     seenStatusesRef.current.clear();
   }
 
+  function speakReply(text: string) {
+    if (!voiceReplyEnabled || typeof window === "undefined" || !("speechSynthesis" in window)) {
+      return;
+    }
+    try {
+      window.speechSynthesis.cancel();
+      const plain = text.replace(/[*_`#]/g, "").slice(0, 320);
+      const utter = new SpeechSynthesisUtterance(plain);
+      utter.lang = "en-IN";
+      utter.rate = 1.02;
+      window.speechSynthesis.speak(utter);
+    } catch {
+      // Ignore speech synthesis errors on unsupported environments
+    }
+  }
+
+  function toggleVoiceInput() {
+    if (!speechSupported || sending) return;
+    if (listening && recognitionRef.current) {
+      recognitionRef.current.stop();
+      setListening(false);
+      return;
+    }
+    const SpeechCtor =
+      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechCtor) return;
+    const recognition = new SpeechCtor();
+    recognition.lang = "en-IN";
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+    recognition.onresult = (event: any) => {
+      const transcript = event.results?.[0]?.[0]?.transcript?.trim();
+      if (transcript) {
+        setInput(transcript);
+        void sendMessage(transcript);
+      }
+    };
+    recognition.onerror = () => setListening(false);
+    recognition.onend = () => setListening(false);
+    recognitionRef.current = recognition;
+    setListening(true);
+    recognition.start();
+  }
+
   async function refreshPreferences() {
     if (!token) return;
     try {
@@ -258,6 +313,7 @@ export default function App() {
           setCart(nextCart);
         },
         onDone: (payload) => {
+          const finalContent = payload.message?.content || "";
           setMessages((prev) =>
             prev.map((m) =>
               m.id === assistantId
@@ -265,11 +321,12 @@ export default function App() {
                     ...m,
                     streaming: false,
                     metrics: payload.metrics,
-                    content: m.content || payload.message?.content || "",
+                    content: m.content || finalContent,
                   }
                 : m
             )
           );
+          if (finalContent) speakReply(finalContent);
         },
         onError: (errMsg) => {
           setMessages((prev) =>
@@ -617,9 +674,44 @@ export default function App() {
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 disabled={sending}
-                placeholder='Ask Genie: "make it two", "swap paneer for milder", "haan order kar do"...'
+                placeholder={
+                  listening
+                    ? "Listening... speak in English or Hinglish"
+                    : 'Ask Genie: "make it two", "swap paneer for milder", "haan order kar do"...'
+                }
                 className="flex-1 px-4 py-2.5 rounded-2xl border border-stone-200 bg-stone-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-400 text-sm"
               />
+              {speechSupported && (
+                <button
+                  type="button"
+                  onClick={toggleVoiceInput}
+                  disabled={sending}
+                  title={listening ? "Stop listening" : "Voice order (en-IN / Hinglish)"}
+                  className={`px-3 py-2.5 rounded-2xl border transition cursor-pointer disabled:opacity-50 ${
+                    listening
+                      ? "bg-red-500 border-red-500 text-white animate-pulse"
+                      : "bg-stone-50 border-stone-200 text-stone-600 hover:bg-orange-50 hover:text-orange-600 hover:border-orange-200"
+                  }`}
+                >
+                  {listening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setVoiceReplyEnabled((v) => !v)}
+                title={voiceReplyEnabled ? "Mute Genie voice replies" : "Read Genie replies aloud"}
+                className={`px-3 py-2.5 rounded-2xl border transition cursor-pointer ${
+                  voiceReplyEnabled
+                    ? "bg-orange-50 border-orange-300 text-orange-600"
+                    : "bg-stone-50 border-stone-200 text-stone-500 hover:bg-stone-100"
+                }`}
+              >
+                {voiceReplyEnabled ? (
+                  <Volume2 className="w-4 h-4" />
+                ) : (
+                  <VolumeX className="w-4 h-4" />
+                )}
+              </button>
               <button
                 type="submit"
                 disabled={sending || !input.trim()}
