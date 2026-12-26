@@ -12,3 +12,4 @@ data/raw/
 coverage/
 .DS_Store
 *.log
+*.tsbuildinfo
