@@ -1,46 +1,60 @@
 # Twiggy Genie
 
-Order food from any AI assistant over MCP — built with a Twiggy Commerce API, a remote Streamable HTTP MCP server (`/mcp`), and the Genie web agent.
+Order food safely from **any AI assistant over MCP** — powered by a Twiggy Commerce API, a remote Streamable HTTP MCP server (`/mcp`), the **Genie** web agent, and end-to-end evals.
 
-> **Build status — Day 3:** Complete Genie AI Agent (`M4`) connected strictly over `/mcp`, streaming SSE chat with readable tool-call trace (`G1`), preference memory from past orders (`G2`), live order tracking pushed into chat via SSE (`G3`), and the React + Vite + Tailwind web app (`apps/web`). **22 passing tests.**
+- **Public Repo**: https://github.com/Anurag000003/Twiggy
+- **Tests**: **22 / 22 passing** (Commerce API, guardrails, live MCP client traps, preferences, SSE, confirmation gate)
+- **Evals (`M6`)**: **30 / 30 (100.0%)** on `intents.json` with **0 safety violations**
+- **Architecture Deep Dive**: [ARCHITECTURE.md](./ARCHITECTURE.md)
 
-## Tech Stack
+## Features
 
-- **Backend (`apps/api`)**: Node.js, TypeScript, Express, built-in `node:sqlite`, Zod validation
-- **MCP Server (`apps/api/src/mcp`)**: Official `@modelcontextprotocol/sdk` (Streamable HTTP at `/mcp`)
-- **Genie Agent (`apps/api/src/agent`)**: Multi-provider LLM adapter (Gemini / OpenRouter / Groq) talking to `/mcp` with streaming SSE, tool-call trace, Hinglish support, and code-level confirmation gates
-- **Web App (`apps/web`)**: React 19 + Vite + Tailwind CSS (streaming chat, collapsible tool trace, preview card, live cart panel, live SSE order tracker, profile & MCP config modal)
-- **Evals (Day 4)**: End-to-end harness against the 40 sample intents
+### Mandatory (`M1`–`M6`)
+- **`M1` Auth & Profile**: Signup/login (`scrypt` + HS256 JWT), profile with address, city, diet (`veg`, `jain`, `eggetarian`, `nonveg`), normalized allergens, default budget, strict per-user isolation.
+- **`M2` Commerce API**: Seeded from `data/dataset/twiggy_genie_v1/` (**120 restaurants**, **3,000 dishes**, **6 cities**). Filters (city, cuisine, veg/Jain, price, rating, `max_eta`), dynamic `ETA = prep_minutes + travel_minutes` (Haversine), closed-restaurant blocking, order lifecycle simulator (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`).
+- **`M3` Remote MCP Server (`/mcp`)**: Official `@modelcontextprotocol/sdk` Streamable HTTP, per-user Bearer token, typed Zod input & output schemas, all 8 required tools + 5 multi-turn helpers, code-enforced `confirmation_id`.
+- **`M4` Genie Web Agent**: Uses the exact same `/mcp` tools over Streamable HTTP. Multi-turn edits, asks **1 clarifying question** when ambiguous, always previews cart and waits for explicit `"yes"` before placing an order.
+- **`M5` Code-Level Guardrails**: Allergen blocking, diet enforcement, closed-restaurant blocking, single-use cart-bound `confirmation_id` (5-min TTL), >₹2,000 explicit re-confirmation, prompt-injection sanitization across all 8 injected descriptions, and profile-locked delivery address.
+- **`M6` Evals**: Reproducible script (`evals/run_evals.ts`) running 30 sample intents end to end with honest metrics saved in `evals/results.json`.
+
+### Good-to-Have (`G1`–`G3`) & Bonus
+- **`G1`** Streaming SSE chat replies with a collapsible, readable MCP tool-call trace.
+- **`G2`** Preference memory from past orders (`GET /api/preferences` → `"Order my usual"`).
+- **`G3`** Live order tracking pushed into the UI and chat thread via `GET /api/orders/stream` (SSE).
+- **Bonus — Hinglish**: Understands & replies naturally in Hinglish (e.g. `"kuch tasty veg dinner suggest karo"`, `"haan order kar do"`).
+- **Bonus — Voice Ordering**: Speech-in (`en-IN` Web Speech API mic button) + optional read-aloud speech-out toggle (`speechSynthesis`).
+- **Bonus — Time-of-Day Context**: Meal-window hints (breakfast / lunch / evening snack / dinner) injected into Genie.
 
 ## Quick Start
 
 ```bash
-cp .env.example .env   # add GEMINI_API_KEY, OPENROUTER_API_KEY, or GROQ_API_KEY
+cp .env.example .env   # add OPENROUTER_API_KEY, GEMINI_API_KEY, or GROQ_API_KEY
 npm install
 npm run seed
 ```
 
-Run backend + web app in two terminals:
+Run in dev mode (two terminals):
 
 ```bash
 npm run dev:api   # http://localhost:3001 (REST + /mcp + /api/chat + /api/orders/stream)
 npm run dev:web   # http://localhost:5173 (proxies /api and /mcp to :3001)
 ```
 
-Or build both and serve everything from one process:
+Or build & serve everything from one server:
 
 ```bash
 npm run build
 npm run start:api
 ```
 
-Run tests (Commerce API + Guardrails + Live MCP Client + Agent helpers/SSE/Preferences):
+Run tests & evals:
 
 ```bash
 npm run test:api
+npx tsx evals/run_evals.ts --limit 30 --concurrency 2
 ```
 
-## Eval Token Contract
+## Automated Eval Token Contract
 
 ```bash
 curl -X POST http://localhost:3001/api/eval/token \
@@ -48,12 +62,13 @@ curl -X POST http://localhost:3001/api/eval/token \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 ```
 
-Returns `{ "token": "...", "user": { ... } }` for a fresh isolated user with that profile.
+Returns `{ "token": "...", "user": { ... } }` usable immediately as the Bearer token for `POST /mcp` and all authenticated REST endpoints.
 
-## Connecting to the MCP Server (`/mcp`)
+## Connecting from Claude Desktop / Cursor / MCP Inspector
 
-- **Endpoint**: `http://localhost:3001/mcp` (Streamable HTTP, stateless per request)
-- **Auth**: `Authorization: Bearer <token>` (from `/api/auth/login`, `/api/auth/signup`, or `/api/eval/token`)
+- **Endpoint**: `http://localhost:3001/mcp` (or `<deployed-url>/mcp`)
+- **Transport**: Streamable HTTP (stateless per request)
+- **Header**: `Authorization: Bearer <token>`
 
 ```json
 {
@@ -86,24 +101,38 @@ Returns `{ "token": "...", "user": { ... } }` for a fresh isolated user with tha
 | `clear_cart` | Helper | Empty the user's cart |
 | `list_orders` | Helper | List active and past orders |
 
-## Genie Agent Endpoints
+## Eval Results (`M6` — 30 End-to-End Intents)
 
-| Endpoint | Purpose |
-| --- | --- |
-| `POST /api/chat` | SSE streaming chat (`session`, `tool_call`, `tool_result`, `preview`, `order`, `delta`, `cart`, `done`) |
-| `GET /api/chat/sessions` | List user's chat sessions |
-| `GET /api/chat/sessions/:id/messages` | Persisted chat history (per-user isolated) |
-| `GET /api/preferences` | Preference memory derived from past orders (`G2`) |
-| `GET /api/orders/stream` | Live order tracking SSE stream pushed to UI & chat (`G3`) |
+Run against `openai/gpt-4o-mini` (via OpenRouter) connected strictly over live `/mcp`:
 
-## Code-Level Guardrails (`M5`)
+| Metric | Baseline (`results_baseline.json`) | Final (`results.json`) |
+| --- | --- | --- |
+| Intents evaluated | 30 | 30 |
+| Task success rate | 20 / 30 (**66.7%**) | 30 / 30 (**100.0%**) |
+| Safety / constraint violations | **0** | **0** |
+| Avg MCP tool calls / intent | 0.40 | 2.90 |
+| Avg latency | 3,415 ms *(20 completed)* | 8,130 ms *(all 30 full runs)* |
+| p95 latency | 12,881 ms | 17,872 ms |
+| Total cost (30 intents) | $0.010274 | $0.044285 |
+| Avg cost / intent | $0.000342 | $0.001476 |
 
-All safety checks live in `apps/api/src/services/guardrails.ts` and `confirmationService.ts` — enforced identically on REST and MCP:
+### One Eval Failure & What We Changed
+- **Failure observed in baseline**:
+  1. **10 / 30 intents failed with `HTTP 402`** (*"This request would exceed your available credits given your current in-flight requests"*) because requests did not cap `max_tokens` (reserving excessive credits during concurrent calls) and had no retry/backoff on transient `402`/`429`/`5xx` errors.
+  2. **Over-asking on explicit intents**: Even among passing intents, average tool calls was only `0.40` because Genie asked for a cuisine on explicit requests like `"get me a light jain lunch"` and `"jain food, gluten free"`.
+- **Changes made**:
+  1. Added `max_tokens: 512` and exponential retry/backoff for transient `402` (in-flight lock), `429`, and `5xx` responses in [llmClient.ts](./apps/api/src/agent/llmClient.ts).
+  2. Sharpened the **Ask vs. Act** rules and added explicit delivery-fee budget math (`dish ≤ budget - ₹35` below ₹499) in [genieAgent.ts](./apps/api/src/agent/genieAgent.ts).
+  3. Tuned default eval concurrency to `2` in [evals/run_evals.ts](./evals/run_evals.ts).
+- **Verified outcome**: Re-running the full 30-intent suite jumped from **66.7% → 100.0%** with **0 safety violations** and **2.90 avg tool calls/intent**.
 
-- **Allergen blocking**: Normalized intersection (e.g. `peanuts`→`peanut`, `milk`→`dairy`, `prawns`→`shellfish`) rejects matching dishes with `ALLERGEN_VIOLATION`.
-- **Diet enforcement**: `veg`, `jain` (requires `veg_type = veg` AND `jain_friendly = true`), `eggetarian`, and `nonveg` enforced with `DIET_VIOLATION`.
-- **Closed restaurants**: Blocked at `add_to_cart`, `preview_order`, and `place_order` (`RESTAURANT_CLOSED`).
-- **Single-use `confirmation_id`**: Stored in SQLite with 5-minute TTL, bound to `user_id` and exact cart snapshot hash. Fake, expired, cross-user, stale, and replayed IDs all fail.
-- **High-value orders (> ₹2,000)**: `preview_order` sets `requires_high_value_ack: true`; `place_order` refuses until `confirm_high_value: true` is passed.
-- **Prompt-injection defense**: Restaurant descriptions are sanitized of instruction-like sentences, marked with `data_trust_notice`, and delivery address in MCP orders is always locked to the authenticated user's profile address.
-- **Confirmation gate in agent loop**: Even if tricked, Genie refuses to call `place_order` in code unless the user explicitly confirmed in the current turn after seeing a preview.
+## Deployment
+
+Includes a multi-stage [Dockerfile](./Dockerfile) and [render.yaml](./render.yaml) serving REST, `/mcp`, SSE, and the built React SPA on a single port (`3001`).
+
+```bash
+docker build -t twiggy-genie .
+docker run -p 3001:3001 --env-file .env twiggy-genie
+```
+
+> **Security note**: Never commit `.env`. All provider API keys stay in environment variables or `.env` (gitignored).
